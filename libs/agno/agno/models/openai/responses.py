@@ -1116,6 +1116,7 @@ class OpenAIResponses(Model):
         """
         Send a streaming request to the OpenAI Responses API.
         """
+        completed = False
         try:
             request_params = self.get_request_params(
                 messages=messages,
@@ -1158,9 +1159,18 @@ class OpenAIResponses(Model):
                     assistant_message=assistant_message,
                     tool_use=tool_use,  # type: ignore
                 )
+                if chunk.type == "response.completed":  # type: ignore
+                    completed = True
                 yield model_response
 
             assistant_message.metrics.stop_timer()
+
+            if not completed:
+                raise ModelProviderError(
+                    message="OpenAI Responses stream ended without a terminal event",
+                    model_name=self.name,
+                    model_id=self.id,
+                )
 
         except RateLimitError as exc:
             log_error(f"Rate limit error from OpenAI API: {exc}")
@@ -1208,6 +1218,8 @@ class OpenAIResponses(Model):
         except ModelAuthenticationError as exc:
             log_error(f"Model authentication error from OpenAI API: {exc}")
             raise exc
+        except ModelProviderError:
+            raise
         except Exception as exc:
             log_error(f"Error from OpenAI API: {exc}")
             raise ModelProviderError(message=str(exc), model_name=self.name, model_id=self.id) from exc
@@ -1225,6 +1237,7 @@ class OpenAIResponses(Model):
         """
         Sends an asynchronous streaming request to the OpenAI Responses API.
         """
+        completed = False
         try:
             request_params = self.get_request_params(
                 messages=messages,
@@ -1262,9 +1275,18 @@ class OpenAIResponses(Model):
                 )
             async for chunk in async_stream:  # type: ignore
                 model_response, tool_use = self._parse_provider_response_delta(chunk, assistant_message, tool_use)  # type: ignore
+                if chunk.type == "response.completed":
+                    completed = True
                 yield model_response
 
             assistant_message.metrics.stop_timer()
+
+            if not completed:
+                raise ModelProviderError(
+                    message="OpenAI Responses stream ended without a terminal event",
+                    model_name=self.name,
+                    model_id=self.id,
+                )
 
         except RateLimitError as exc:
             log_error(f"Rate limit error from OpenAI API: {exc}")
@@ -1312,6 +1334,8 @@ class OpenAIResponses(Model):
         except ModelAuthenticationError as exc:
             log_error(f"Model authentication error from OpenAI API: {exc}")
             raise exc
+        except ModelProviderError:
+            raise
         except Exception as exc:
             log_error(f"Error from OpenAI API: {exc}")
             raise ModelProviderError(message=str(exc), model_name=self.name, model_id=self.id) from exc
@@ -1445,12 +1469,8 @@ class OpenAIResponses(Model):
         """
         model_response = ModelResponse()
 
-        # 1. Add response ID
+        # 1. Record time to first token
         if stream_event.type == "response.created":
-            if stream_event.response.id:
-                if model_response.provider_data is None:
-                    model_response.provider_data = {}
-                model_response.provider_data["response_id"] = stream_event.response.id
             if assistant_message.metrics is not None and not assistant_message.metrics.time_to_first_token:
                 assistant_message.metrics.set_time_to_first_token()
 
@@ -1519,9 +1539,13 @@ class OpenAIResponses(Model):
             model_response.extra.setdefault("tool_call_ids", []).append(tool_use["call_id"])
             tool_use = {}
 
-        # 5. Add metrics
+        # 5. Handle terminal events
         elif stream_event.type == "response.completed":
             model_response = ModelResponse()
+
+            # Only completed responses can safely anchor subsequent requests.
+            if stream_event.response.id:
+                model_response.provider_data = {"response_id": stream_event.response.id}
 
             # Preserve reasoning for replay when automatic chaining is disabled.
             if not self._chains_responses():
@@ -1535,6 +1559,34 @@ class OpenAIResponses(Model):
             # Add metrics
             if stream_event.response.usage is not None:
                 model_response.response_usage = self._get_metrics(stream_event.response.usage)
+
+        elif stream_event.type == "response.failed":
+            error = getattr(stream_event.response, "error", None)
+            error_code = getattr(error, "code", None)
+            error_message = getattr(error, "message", None) or "OpenAI Responses stream failed"
+            if error_code:
+                error_message = f"{error_code}: {error_message}"
+            raise ModelProviderError(message=error_message, model_name=self.name, model_id=self.id)
+
+        elif stream_event.type == "response.incomplete":
+            details = getattr(stream_event.response, "incomplete_details", None)
+            reason = getattr(details, "reason", None)
+            error_message = "OpenAI Responses stream was incomplete"
+            if reason:
+                error_message = f"{error_message}: {reason}"
+            raise ModelProviderError(
+                message=error_message,
+                status_code=400,
+                model_name=self.name,
+                model_id=self.id,
+            )
+
+        elif stream_event.type == "error":
+            error_code = getattr(stream_event, "code", None)
+            error_message = getattr(stream_event, "message", None) or "OpenAI Responses stream returned an error"
+            if error_code:
+                error_message = f"{error_code}: {error_message}"
+            raise ModelProviderError(message=error_message, model_name=self.name, model_id=self.id)
 
         return model_response, tool_use
 

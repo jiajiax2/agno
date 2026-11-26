@@ -1,5 +1,6 @@
 """Tests for OpenAI Responses background mode support."""
 
+from types import SimpleNamespace
 from typing import Any, List, Optional
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -302,7 +303,9 @@ def test_invoke_stream_strips_background_flag():
     model = OpenAIResponses(id="gpt-4.1-mini", background=True)
 
     fake_client = _make_fake_client()
-    fake_client.responses.create.return_value = iter([])
+    fake_client.responses.create.return_value = iter(
+        [SimpleNamespace(type="response.completed", response=_FakeResponse())]
+    )
     model.client = fake_client
 
     assistant = _make_assistant_message()

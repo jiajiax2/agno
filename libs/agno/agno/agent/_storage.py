@@ -1513,6 +1513,7 @@ def from_dict(
         read_tool_call_history=config.get("read_tool_call_history", False),
         send_media_to_model=config.get("send_media_to_model", True),
         store_media=config.get("store_media", True),
+        media_storage=registry.media_storage if registry is not None else None,
         store_tool_messages=config.get("store_tool_messages", True),
         store_history_messages=config.get("store_history_messages", False),
         # --- System message settings ---

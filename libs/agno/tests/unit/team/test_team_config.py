@@ -410,6 +410,15 @@ class TestTeamFromDict:
         assert team.instructions == "Be helpful"
         assert team.markdown is True
 
+    def test_from_dict_uses_registry_media_storage(self):
+        storage = MagicMock()
+        team = Team.from_dict(
+            {"id": "media-team", "name": "Media Team"},
+            registry=Registry(media_storage=storage),
+        )
+
+        assert team.media_storage is storage
+
     def test_from_dict_with_model(self):
         """Test from_dict reconstructs model from config."""
         from agno.models.openai import OpenAIResponses

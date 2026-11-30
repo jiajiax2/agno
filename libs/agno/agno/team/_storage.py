@@ -1426,6 +1426,7 @@ def from_dict(
             # --- Media settings ---
             send_media_to_model=config.get("send_media_to_model", True),
             store_media=config.get("store_media", True),
+            media_storage=registry.media_storage if registry is not None else None,
             store_tool_messages=config.get("store_tool_messages", True),
             store_history_messages=config.get("store_history_messages", False),
             # --- Retry settings ---

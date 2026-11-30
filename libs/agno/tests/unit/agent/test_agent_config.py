@@ -342,6 +342,15 @@ class TestAgentFromDict:
         assert agent.instructions == "Be helpful"
         assert agent.markdown is True
 
+    def test_from_dict_uses_registry_media_storage(self):
+        storage = MagicMock()
+        agent = Agent.from_dict(
+            {"id": "media-agent", "name": "Media Agent"},
+            registry=Registry(media_storage=storage),
+        )
+
+        assert agent.media_storage is storage
+
     def test_from_dict_with_model(self):
         """Test from_dict reconstructs model from config."""
         from agno.models.openai import OpenAIResponses

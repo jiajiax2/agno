@@ -133,6 +133,9 @@ class Registry:
     agents: List[Union[Agent, BaseExternalAgent]] = field(default_factory=list)
     teams: List[Team] = field(default_factory=list)
     workflows: List[Workflow] = field(default_factory=list)
+    # Runtime-only default used when stored Studio components are rebuilt.
+    # MediaStorage holds live clients/paths and is deliberately never serialized.
+    media_storage: Optional[Any] = field(default=None, repr=False)
     # The db behind the component catalog, named by the AgentOS holding this
     # registry (see declare_component_db). None once declared means this OS
     # has no db that can serve the catalog.
